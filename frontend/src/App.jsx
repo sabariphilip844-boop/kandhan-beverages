@@ -27,7 +27,7 @@ const flavours = [
   "Pineapple", "Green Apple", "Blueberry",
   "Panner", "Orange", "Lemon"
 ];
-const bottles = ["Glass", "PET"];
+const bottles = ["Glass", "PET 210 ML", "PET 270 ML"];
 const fixedCategories = ["Rent", "EB", "Driver", "Loadman", "Other Fixed"];
 const variableCategories = ["Transport", "Stationery", "Other Variable"];
 const today = new Date().toISOString().slice(0, 10);
@@ -66,9 +66,29 @@ function App() {
 
 
   const [sale, setSale] = useState({
-    date: today, shop: "", address: "", payment: "Cash",
-    flavour: "Pineapple", bottle: "Glass", qty: "1", rate: ""
+    date: today, shop: "", address: "", payment: "Cash"
   });
+
+  const [saleItems, setSaleItems] = useState([
+    { flavour: "Pineapple", bottle: "Glass", qty: "1", rate: "" }
+  ]);
+
+  function updateSaleItem(index, key, value) {
+    setSaleItems(items => items.map((item, i) =>
+      i === index ? { ...item, [key]: value } : item
+    ));
+  }
+
+  function addSaleItem() {
+    setSaleItems(items => [
+      ...items,
+      { flavour: "Pineapple", bottle: "Glass", qty: "1", rate: "" }
+    ]);
+  }
+
+  function removeSaleItem(index) {
+    setSaleItems(items => items.filter((_, i) => i !== index));
+  }
 
   const [purchase, setPurchase] = useState({
     date: today, supplier: "", flavour: "Pineapple",
@@ -395,6 +415,27 @@ function App() {
   const updatePurchase = (key, value) =>
     setPurchase(old => ({ ...old, [key]: value }));
 
+  const supplierNames = [...new Set(
+    purchases.map(item => (item.supplier || "").trim()).filter(Boolean)
+  )];
+
+  function handleSupplierChange(value) {
+    const previous = purchases.find(item =>
+      (item.supplier || "").trim().toLowerCase() === value.trim().toLowerCase()
+    );
+
+    setPurchase(old => ({
+      ...old,
+      supplier: value,
+      ...(previous ? {
+        flavour: previous.flavour || old.flavour,
+        bottle: previous.bottle === "PET" ? "PET 210 ML" : (previous.bottle || old.bottle),
+        rate: String(previous.rate ?? old.rate)
+      } : {})
+    }));
+  }
+
+
   const updateExpense = (key, value) =>
     setExpense(old => ({ ...old, [key]: value }));
 
@@ -675,27 +716,51 @@ function App() {
       return;
     }
 
-    if (Number(sale.qty) <= 0 || sale.rate === "" || Number(sale.rate) < 0) {
-      setNotice("Enter valid quantity and selling rate.");
+    if (!saleItems.length) {
+      setNotice("Add at least one product.");
       return;
     }
 
-    const qty = Number(sale.qty);
-    const rate = Number(sale.rate);
+    const invalid = saleItems.some(item =>
+      !item.flavour ||
+      !item.bottle ||
+      Number(item.qty) <= 0 ||
+      item.rate === "" ||
+      Number(item.rate) < 0
+    );
 
-    setSales(old => [{
-      id: crypto.randomUUID(),
-      ...sale,
-      qty,
-      rate,
-      amount: qty * rate
-    }, ...old]);
+    if (invalid) {
+      setNotice("Check every product quantity and selling rate.");
+      return;
+    }
+
+    const billId = crypto.randomUUID();
+    const newRows = saleItems.map(item => {
+      const qty = Number(item.qty);
+      const rate = Number(item.rate);
+
+      return {
+        id: crypto.randomUUID(),
+        billId,
+        ...sale,
+        ...item,
+        qty,
+        rate,
+        amount: qty * rate
+      };
+    });
+
+    setSales(old => [...newRows, ...old]);
 
     setSale({
-      date: today, shop: "", address: "", payment: "Cash",
-      flavour: "Pineapple", bottle: "Glass", qty: "1", rate: ""
+      date: today, shop: "", address: "", payment: "Cash"
     });
-    setNotice("Sales entry saved successfully.");
+
+    setSaleItems([
+      { flavour: "Pineapple", bottle: "Glass", qty: "1", rate: "" }
+    ]);
+
+    setNotice("Complete bill saved successfully. Bill ID: " + billId.slice(0, 8));
   }
 
   function savePurchase(e) {
@@ -1005,10 +1070,42 @@ function App() {
                   {field("Shop Name", <input value={sale.shop} onChange={e => updateSale("shop", e.target.value)} required placeholder="Shop name"/>)}
                   {field("Shop Address", <input value={sale.address} onChange={e => updateSale("address", e.target.value)} required placeholder="Full address"/>, true)}
                   {field("Payment Mode", <select value={sale.payment} onChange={e => updateSale("payment", e.target.value)}><option>Cash</option><option>UPI</option><option>Credit</option></select>)}
-                  {field("Flavour", <select value={sale.flavour} onChange={e => updateSale("flavour", e.target.value)}>{flavours.map(x => <option key={x}>{x}</option>)}</select>)}
-                  {field("Bottle Type", <select value={sale.bottle} onChange={e => updateSale("bottle", e.target.value)}>{bottles.map(x => <option key={x}>{x}</option>)}</select>)}
-                  {field("Quantity", <input type="number" min="1" value={sale.qty} onChange={e => updateSale("qty", e.target.value)} required/>)}
-                  {field("Selling Rate / Bottle (₹)", <input type="number" min="0" step="0.01" value={sale.rate} onChange={e => updateSale("rate", e.target.value)} required/>)}
+                  <div className="kb-wide">
+                    <h3>Products in this Bill</h3>
+                    {saleItems.map((item, index) => (
+                      <div className="panel kb-module" key={index} style={{ marginBottom: 12 }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                          <strong>Product {index + 1}</strong>
+                          {saleItems.length > 1 && (
+                            <button type="button" className="kb-delete"
+                              onClick={() => removeSaleItem(index)}>Remove</button>
+                          )}
+                        </div>
+                        {field("Flavour", <select value={item.flavour}
+                          onChange={e => updateSaleItem(index, "flavour", e.target.value)}>
+                          {flavours.map(x => <option key={x}>{x}</option>)}
+                        </select>)}
+                        {field("Bottle Type", <select value={item.bottle}
+                          onChange={e => updateSaleItem(index, "bottle", e.target.value)}>
+                          {bottles.map(x => <option key={x}>{x}</option>)}
+                        </select>)}
+                        {field("Quantity", <input type="number" min="1" value={item.qty}
+                          onChange={e => updateSaleItem(index, "qty", e.target.value)} required />)}
+                        {field("Selling Rate / Bottle (₹)", <input type="number" min="0" step="0.01"
+                          value={item.rate}
+                          onChange={e => updateSaleItem(index, "rate", e.target.value)} required />)}
+                        <strong>Line Total: {money((Number(item.qty) || 0) * (Number(item.rate) || 0))}</strong>
+                      </div>
+                    ))}
+                    <button type="button" className="secondary-button" onClick={addSaleItem}>
+                      + Add Another Flavour / Bottle
+                    </button>
+                    <h3 style={{ textAlign: "right" }}>
+                      Bill Total: {money(saleItems.reduce(
+                        (sum, item) => sum + (Number(item.qty) || 0) * (Number(item.rate) || 0), 0
+                      ))}
+                    </h3>
+                  </div>
                 </>,
                 saveSale,
                 "Save Sales"
@@ -1038,7 +1135,17 @@ function App() {
                 "Record the actual purchase cost of bottles.",
                 <>
                   {field("Purchase Date", <input type="date" value={purchase.date} onChange={e => updatePurchase("date", e.target.value)} required/>)}
-                  {field("Supplier Name", <input value={purchase.supplier} onChange={e => updatePurchase("supplier", e.target.value)} placeholder="Supplier name"/>)}
+                  {field("Supplier Name", <>
+                    <input
+                      list="kb-supplier-list"
+                      value={purchase.supplier}
+                      onChange={e => handleSupplierChange(e.target.value)}
+                      placeholder="Type or select supplier name"
+                    />
+                    <datalist id="kb-supplier-list">
+                      {supplierNames.map(name => <option key={name} value={name} />)}
+                    </datalist>
+                  </>)}
                   {field("Flavour", <select value={purchase.flavour} onChange={e => updatePurchase("flavour", e.target.value)}>{flavours.map(x => <option key={x}>{x}</option>)}</select>)}
                   {field("Bottle Type", <select value={purchase.bottle} onChange={e => updatePurchase("bottle", e.target.value)}>{bottles.map(x => <option key={x}>{x}</option>)}</select>)}
                   {field("Quantity", <input type="number" min="1" value={purchase.qty} onChange={e => updatePurchase("qty", e.target.value)} required/>)}
