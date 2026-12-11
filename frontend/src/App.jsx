@@ -28,6 +28,7 @@ const flavours = [
   "Panner", "Orange", "Lemon"
 ];
 const bottles = ["Glass", "PET 210 ML", "PET 270 ML"];
+const inventoryBottles = ["Glass", "PET", "PET 210 ML", "PET 270 ML"];
 const fixedCategories = ["Rent", "EB", "Driver", "Loadman", "Other Fixed"];
 const variableCategories = ["Transport", "Stationery", "Other Variable"];
 const today = new Date().toISOString().slice(0, 10);
@@ -212,7 +213,7 @@ function App() {
   );
   const inventorySummary = useMemo(() => {
     return flavours.flatMap(flavour =>
-      bottles.map(bottle => {
+      inventoryBottles.map(bottle => {
         const purchased = purchases
           .filter(x => x.flavour === flavour && x.bottle === bottle)
           .reduce((sum, x) => sum + Number(x.qty || 0), 0);
@@ -404,6 +405,22 @@ function App() {
 
   const totalExpenses = fixedTotal + variableTotal;
   const netProfit = grossProfit - totalExpenses;
+
+  // All-time totals for the main Dashboard.
+  const allTimeSales = sales.reduce((sum, x) => sum + (Number(x.amount) || 0), 0);
+  const allTimePurchaseCost = purchases.reduce((sum, x) => sum + (Number(x.amount) || 0), 0);
+  const allTimeFixedTotal = expenses
+    .filter(x => x.type === "Fixed")
+    .reduce((sum, x) => sum + (Number(x.amount) || 0), 0);
+  const allTimeVariableTotal = expenses
+    .filter(x => x.type === "Variable")
+    .reduce((sum, x) => sum + (Number(x.amount) || 0), 0);
+  const allTimeExpenses = allTimeFixedTotal + allTimeVariableTotal;
+  const allTimeGrossProfit = allTimeSales - allTimePurchaseCost;
+  const allTimeNetProfit = allTimeGrossProfit - allTimeExpenses;
+  const allTimeCompanyShare = allTimeNetProfit > 0
+    ? allTimeNetProfit * safeShareRate / 100 : 0;
+  const allTimeKandhanBalance = allTimeNetProfit - allTimeCompanyShare;
 
   const safeShareRate = Math.min(100, Math.max(0, Number(shareRate) || 0));
   const companyShare = netProfit > 0 ? netProfit * safeShareRate / 100 : 0;
@@ -970,15 +987,15 @@ function App() {
           {active === "Dashboard" && (
             <>
               <div className="date-strip">
-                <span>Monthly financial overview</span>
-                <span className="period">{month}</span>
+                <span>All-time business overview</span>
+                <span className="period">All recorded dates</span>
               </div>
               <div className="metrics-grid">
                 {[
-                  ["Total Sales", totalSales, ShoppingCart],
-                  ["Purchase Cost", purchaseCost, Truck],
-                  ["Gross Profit", grossProfit, BarChart3],
-                  ["Net Profit / Loss", netProfit, TrendingUp]
+                  ["Total Sales", allTimeSales, ShoppingCart],
+                  ["Purchase Cost", allTimePurchaseCost, Truck],
+                  ["Gross Profit", allTimeGrossProfit, BarChart3],
+                  ["Net Profit / Loss", allTimeNetProfit, TrendingUp]
                 ].map(([title, value, Icon]) => (
                   <div className="metric-card" key={title}>
                     <div className="metric-top">
@@ -986,7 +1003,7 @@ function App() {
                       <div className="metric-icon"><Icon size={20}/></div>
                     </div>
                     <h2 className={value < 0 ? "kb-negative" : ""}>{money(value)}</h2>
-                    <p>{month} records</p>
+                    <p>All recorded entries</p>
                   </div>
                 ))}
               </div>
@@ -1031,9 +1048,9 @@ function App() {
                     <Receipt/>
                   </div>
                   <div className="finance-list">
-                    <div><span>Fixed Expenses</span><strong>{money(fixedTotal)}</strong></div>
-                    <div><span>Variable Expenses</span><strong>{money(variableTotal)}</strong></div>
-                    <div><span>Total Expenses</span><strong>{money(totalExpenses)}</strong></div>
+                    <div><span>Fixed Expenses</span><strong>{money(allTimeFixedTotal)}</strong></div>
+                    <div><span>Variable Expenses</span><strong>{money(allTimeVariableTotal)}</strong></div>
+                    <div><span>Total Expenses</span><strong>{money(allTimeExpenses)}</strong></div>
                   </div>
                 </div>
                 <div className="panel">
@@ -1043,8 +1060,8 @@ function App() {
                   </div>
                   <div className="finance-list">
                     <div><span>Share Rate</span><strong>{safeShareRate}%</strong></div>
-                    <div><span>Company Share</span><strong>{money(companyShare)}</strong></div>
-                    <div><span>Kandhan Balance</span><strong>{money(kandhanBalance)}</strong></div>
+                    <div><span>Company Share</span><strong>{money(allTimeCompanyShare)}</strong></div>
+                    <div><span>Kandhan Balance</span><strong>{money(allTimeKandhanBalance)}</strong></div>
                   </div>
                 </div>
               </div>
@@ -1285,6 +1302,26 @@ function App() {
                     </tbody>
                   </table>
                 </div>
+              </div>
+
+              <div className="panel kb-module">
+                <h3>Purchase Entries – Delete Records</h3>
+                <p className="kb-muted">All dates. Delete only the entry you select.</p>
+                {renderRecords(
+                  [...purchases].sort((a, b) => String(b.date || "").localeCompare(String(a.date || ""))),
+                  ["date", "supplier", "flavour", "bottle", "qty", "amount"],
+                  "purchase"
+                )}
+              </div>
+
+              <div className="panel kb-module">
+                <h3>Sales Entries – Delete Records</h3>
+                <p className="kb-muted">All dates. Deleting a sale also updates stock and cloud data.</p>
+                {renderRecords(
+                  [...sales].sort((a, b) => String(b.date || "").localeCompare(String(a.date || ""))),
+                  ["date", "shop", "flavour", "bottle", "qty", "amount", "payment"],
+                  "sale"
+                )}
               </div>
 
               <div className="panel kb-module">
