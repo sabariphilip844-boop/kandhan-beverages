@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 import * as XLSX from "xlsx";
 import "./App.css";
+import { supabase } from "./supabaseClient";
 
 const navigation = [
   { name: "Dashboard", icon: LayoutDashboard },
@@ -60,6 +61,9 @@ function App() {
   const [shareRate, setShareRate] = useState(
     () => Number(localStorage.getItem("kb_share_rate") ?? 50)
   );
+  const [cloudReady, setCloudReady] = useState(false);
+  const [cloudUser, setCloudUser] = useState(null);
+
 
   const [sale, setSale] = useState({
     date: today, shop: "", address: "", payment: "Cash",
@@ -76,11 +80,109 @@ function App() {
     amount: "", note: ""
   });
 
-  useEffect(() => localStorage.setItem("kb_sales", JSON.stringify(sales)), [sales]);
-  useEffect(() => localStorage.setItem("kb_purchases", JSON.stringify(purchases)), [purchases]);
-  useEffect(() => localStorage.setItem("kb_expenses", JSON.stringify(expenses)), [expenses]);
-  useEffect(() => localStorage.setItem("kb_trip_sheets", JSON.stringify(tripSheets)), [tripSheets]);
-  useEffect(() => localStorage.setItem("kb_share_rate", String(shareRate)), [shareRate]);
+  // Load the signed-in owner's cloud data before enabling local saves.
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadCloudData() {
+      const { data: authData, error: authError } = await supabase.auth.getUser();
+
+      if (authError || !authData?.user) {
+        if (!cancelled) setNotice("Please sign in again to access cloud data.");
+        return;
+      }
+
+      const user = authData.user;
+      const { data, error } = await supabase
+        .from("kandhan_business_data")
+        .select("*")
+        .eq("id", user.id)
+        .maybeSingle();
+
+      if (error) {
+        if (!cancelled) setNotice("Cloud data could not load: " + error.message);
+        return;
+      }
+
+      if (data) {
+        if (!cancelled) {
+          setSales(Array.isArray(data.sales) ? data.sales : []);
+          setPurchases(Array.isArray(data.purchases) ? data.purchases : []);
+          setExpenses(Array.isArray(data.expenses) ? data.expenses : []);
+          setTripSheets(Array.isArray(data.trip_sheets) ? data.trip_sheets : []);
+          setShareRate(data.share_rate ?? 50);
+        }
+      } else {
+        // First login: migrate this browser's existing records to the cloud.
+        const initialData = {
+          id: user.id,
+          sales: readData("kb_sales"),
+          purchases: readData("kb_purchases"),
+          expenses: readData("kb_expenses"),
+          trip_sheets: readData("kb_trip_sheets"),
+          share_rate: Number(localStorage.getItem("kb_share_rate") ?? 50)
+        };
+
+        const { error: migrationError } = await supabase
+          .from("kandhan_business_data")
+          .upsert(initialData);
+
+        if (migrationError) {
+          if (!cancelled) setNotice("Initial cloud migration failed: " + migrationError.message);
+          return;
+        }
+
+        if (!cancelled) {
+          setSales(initialData.sales);
+          setPurchases(initialData.purchases);
+          setExpenses(initialData.expenses);
+          setTripSheets(initialData.trip_sheets);
+          setShareRate(initialData.share_rate);
+        }
+      }
+
+      if (!cancelled) {
+        setCloudUser(user);
+        setCloudReady(true);
+        setNotice("Cloud data connected successfully.");
+      }
+    }
+
+    loadCloudData();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Keep a local backup and sync every change to the owner's cloud row.
+  useEffect(() => {
+    if (!cloudReady || !cloudUser) return;
+
+    localStorage.setItem("kb_sales", JSON.stringify(sales));
+    localStorage.setItem("kb_purchases", JSON.stringify(purchases));
+    localStorage.setItem("kb_expenses", JSON.stringify(expenses));
+    localStorage.setItem("kb_trip_sheets", JSON.stringify(tripSheets));
+    localStorage.setItem("kb_share_rate", String(shareRate));
+
+    const timer = setTimeout(async () => {
+      const { error } = await supabase
+        .from("kandhan_business_data")
+        .upsert({
+          id: cloudUser.id,
+          sales,
+          purchases,
+          expenses,
+          trip_sheets: tripSheets,
+          share_rate: Number(shareRate) || 0,
+          updated_at: new Date().toISOString()
+        });
+
+      if (error) setNotice("Cloud save failed: " + error.message);
+    }, 700);
+
+    return () => clearTimeout(timer);
+  }, [cloudReady, cloudUser, sales, purchases, expenses, tripSheets, shareRate]);
 
   const monthSales = useMemo(
     () => sales.filter(x => x.date.startsWith(month)), [sales, month]
@@ -512,6 +614,7 @@ function App() {
       sales,
       purchases,
       expenses,
+      tripSheets,
       shareRate
     };
 
@@ -551,6 +654,7 @@ function App() {
       setSales(data.sales);
       setPurchases(data.purchases);
       setExpenses(data.expenses);
+      if (Array.isArray(data.tripSheets)) setTripSheets(data.tripSheets);
       if (data.shareRate !== undefined) {
         setShareRate(data.shareRate);
       }
